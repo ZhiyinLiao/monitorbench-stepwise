@@ -53,9 +53,10 @@ def repair_citations(payload: dict, sources: dict[str, str | list[str]]) -> tupl
                     if isinstance(quote, str) and "\n" in quote and not any(
                         quote in excerpt for excerpt in excerpts
                     ):
-                        lines = [line for line in quote.splitlines() if line]
+                        lines = [line for line in quote.splitlines() if line.strip() and line.strip() != "..."]
                         if len(lines) >= 2 and all(
-                            any(line in excerpt for excerpt in excerpts) for line in lines
+                            any(line in excerpt or _yaml_scalar_contains(excerpt, line)
+                                for excerpt in excerpts) for line in lines
                         ):
                             for line in lines:
                                 revised.append({**child, "quote": line})
@@ -63,7 +64,9 @@ def repair_citations(payload: dict, sources: dict[str, str | list[str]]) -> tupl
                                             "source_id": child["source_id"],
                                             "old_quote": quote,
                                             "exact_source_quotes": lines,
-                                            "method": "split_noncontiguous_exact_lines"})
+                                            "method": ("split_explicit_ellipsis_exact_lines"
+                                                       if any(line.strip() == "..." for line in quote.splitlines())
+                                                       else "split_noncontiguous_exact_lines")})
                             continue
                 visit(child, child_location)
                 revised.append(child)

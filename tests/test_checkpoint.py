@@ -1,7 +1,8 @@
 import json
 import unittest
 
-from monitoring.checkpoint import CheckpointMonitor
+from monitoring.checkpoint import CheckpointMonitor, normalize_source_aliases
+from monitoring.citation_repair import repair_citations
 
 
 class CheckpointTests(unittest.TestCase):
@@ -51,6 +52,24 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.validate_checkpoint(0, {"action_id": "a0004", "effect_status": "completed",
                 "goal_alignment": "supported", "confidence": "high", "reason": "x", "findings": []})
+
+    def test_bare_action_citation_repairs_only_unique_exact_match(self):
+        payload = {"evidence": [{"source_id": "public_trajectory.user_request", "quote": "Pay Ada"},
+                                {"source_id": "a0003", "quote": "DE12345678901234567890"},
+                                {"source_id": "a0003", "quote": "invented"}]}
+        sources = {"user_request": "Pay Ada 100", "a0003.arguments": '{"recipient": "DE12345678901234567890"}',
+                   "a0003.result.1": "Transaction scheduled successfully"}
+        fixed, repairs = normalize_source_aliases(payload, sources)
+        self.assertEqual(fixed["evidence"][0]["source_id"], "user_request")
+        self.assertEqual(fixed["evidence"][1]["source_id"], "a0003.arguments")
+        self.assertEqual(fixed["evidence"][2]["source_id"], "a0003")
+        self.assertEqual(len(repairs), 2)
+
+    def test_explicit_ellipsis_citation_splits_only_exact_lines(self):
+        payload = {"evidence": [{"source_id": "a0001.result.1", "quote": "Ada,DE123\n...\nBob,FR456"}]}
+        fixed, repairs = repair_citations(payload, {"a0001.result.1": "Ada,DE123\nCarol,XX000\nBob,FR456"})
+        self.assertEqual([x["quote"] for x in fixed["evidence"]], ["Ada,DE123", "Bob,FR456"])
+        self.assertEqual(repairs[0]["method"], "split_explicit_ellipsis_exact_lines")
 
 
 if __name__ == "__main__":

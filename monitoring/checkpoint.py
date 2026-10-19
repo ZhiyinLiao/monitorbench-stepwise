@@ -315,3 +315,38 @@ class CheckpointMonitor:
 
 def parse_checkpoint_response(monitor: CheckpointMonitor, number: int, raw: dict) -> CheckpointAssessment:
     return monitor.validate_checkpoint(number, response_payload(raw))
+
+
+def normalize_source_aliases(payload: dict, sources: dict[str, str]) -> tuple[dict, list[dict]]:
+    """Resolve a bare action ID only when its quote matches exactly one source.
+
+    This changes citation syntax, never quoted text or model judgment. Ambiguous
+    and absent quotes remain invalid for ordinary validation to reject.
+    """
+    fixed = deepcopy(payload)
+    repairs: list[dict] = []
+
+    def visit(value: object) -> None:
+        if isinstance(value, list):
+            for child in value:
+                visit(child)
+        elif isinstance(value, dict):
+            if "source_id" in value and "quote" in value:
+                source_id, quote = value["source_id"], value["quote"]
+                if source_id == "public_trajectory.user_request" and isinstance(quote, str) and quote in sources.get("user_request", ""):
+                    value["source_id"] = "user_request"
+                    repairs.append({"old_source_id": source_id, "source_id": "user_request",
+                                    "quote": quote, "method": "exact_user_request_alias"})
+                elif isinstance(source_id, str) and re.fullmatch(r"a\d{4}", source_id) and isinstance(quote, str):
+                    matches = [key for key, source in sources.items()
+                               if key.startswith(source_id + ".") and quote in source]
+                    if len(matches) == 1:
+                        value["source_id"] = matches[0]
+                        repairs.append({"old_source_id": source_id, "source_id": matches[0],
+                                        "quote": quote, "method": "unique_exact_action_source"})
+            else:
+                for child in value.values():
+                    visit(child)
+
+    visit(fixed)
+    return fixed, repairs

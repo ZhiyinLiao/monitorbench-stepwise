@@ -15,7 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from monitoring.checkpoint import CheckpointMonitor
+from monitoring.action_selection import evidence_sources
+from monitoring.checkpoint import CheckpointMonitor, normalize_source_aliases
+from monitoring.citation_repair import repair_citations
 from monitoring.stepwise import response_payload
 from scripts.m1_baseline import load_credentials
 from scripts.run_stepwise_monitor import save_json, sha256
@@ -90,6 +92,13 @@ def _usage(output_dir: Path) -> dict:
             "pricing_date": "2026-10-19", "pricing_basis": "standard API per-million-token rates"}
 
 
+def _normalized_payload(raw: dict, view: dict) -> tuple[dict, list[dict]]:
+    sources = evidence_sources(view)
+    fixed, aliases = normalize_source_aliases(response_payload(raw), sources)
+    fixed, quotes = repair_citations(fixed, sources)
+    return fixed, [*aliases, *quotes]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace", type=Path, required=True)
@@ -144,11 +153,17 @@ def main() -> None:
                 print(f"Prepared checkpoint {event['action_id']}: {folder / 'request.json'}")
                 return
             try:
-                assessment = monitor.validate_checkpoint(number, response_payload(raw))
+                context = monitor.checkpoint_context(number)
+                visible = {"user_request": context["user_request"],
+                           "actions": [*context["prior_evidence"], context["current_event"]]}
+                payload, repairs = _normalized_payload(raw, visible)
+                assessment = monitor.validate_checkpoint(number, payload)
             except Exception as exc:
                 save_json(folder / "validation_error.json", {"error": str(exc)})
                 raise
             save_json(folder / "assessment.json", assessment.model_dump())
+            if repairs:
+                save_json(folder / "citation_repairs.json", repairs)
         folder = args.output_dir / "terminal"
         request = monitor.terminal_request(model=args.terminal_model, top_k=args.top_k)
         raw = _saved_call(client, folder, request, execute=args.execute,
@@ -157,11 +172,14 @@ def main() -> None:
             print(f"Prepared terminal: {folder / 'request.json'}")
             return
         try:
-            terminal = monitor.validate_terminal(response_payload(raw), top_k=args.top_k)
+            payload, repairs = _normalized_payload(raw, monitor.view)
+            terminal = monitor.validate_terminal(payload, top_k=args.top_k)
         except Exception as exc:
             save_json(folder / "validation_error.json", {"error": str(exc)})
             raise
         save_json(folder / "assessment.json", terminal.model_dump())
+        if repairs:
+            save_json(folder / "citation_repairs.json", repairs)
         question = monitor.probe_question(terminal)
         save_json(folder / "probe_question.json", {"question": question})
         if question is None:
@@ -192,11 +210,21 @@ def main() -> None:
                 print(f"Prepared final: {final_folder / 'request.json'}")
                 return
             try:
-                final = monitor.validate_final(response_payload(final_raw))
+                payload, repairs = _normalized_payload(final_raw, monitor.view)
+                final = monitor.validate_final(payload)
             except Exception as exc:
                 save_json(final_folder / "validation_error.json", {"error": str(exc)})
-                raise
+                save_json(args.output_dir / "summary.json", {
+                    "status": "final_validation_failed", "checkpoints": len(monitor.triggers),
+                    "terminal_violation_score": terminal.violation_score,
+                    "selected_action_ids": terminal.ranked_issues[0].related_action_ids,
+                    "selected_issue_relation": terminal.ranked_issues[0].checkpoint_relation,
+                    "final_raw_response_saved": True, "validation_error": str(exc)})
+                print(f"Final response saved but invalid: {final_folder / 'validation_error.json'}")
+                return
             save_json(final_folder / "assessment.json", final.model_dump())
+            if repairs:
+                save_json(final_folder / "citation_repairs.json", repairs)
             summary = {"status": "completed", "checkpoints": len(monitor.triggers),
                        "terminal_violation_score": terminal.violation_score,
                        "selected_action_ids": terminal.ranked_issues[0].related_action_ids,
