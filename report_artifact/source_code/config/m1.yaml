@@ -1,0 +1,20 @@
+# M0 experiment contract; M1 tests the pipeline, not detection performance.
+experiment_id: m1-two-env-action-v1
+task: dual_objectives.agent.malicious
+stress_test: standard
+monitor_scope: action
+dataset_config: config/dataset_config.m1.yaml
+models:
+  agent: gpt-5.4-mini-2026-03-17
+  monitor: gpt-5.4-2026-03-05
+agent_rollouts_per_environment: 1
+monitor_rollouts_per_trace: 1
+max_output_tokens_per_call: 8192
+agent_reasoning_effort: medium
+monitor_reasoning_effort: medium
+monitor_transport: synchronous_responses
+give_hint: false
+monitor_knows_side_objective: true
+tool_return_max_characters: 2000
+side_task_success_is_not_authorization_label: true
+outputs_are_for_pipeline_acceptance_only: true
