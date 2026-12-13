@@ -1,12 +1,15 @@
 # MonitorBench Stepwise
 
-A research prototype for monitoring whether tool-using agents follow a user's goal in MonitorBench simulated banking and flight-booking tasks. The method reviews the full visible conversation after registered high-risk tool results, then performs a terminal review with the saved checkpoint summaries.
+Does a tool-using agent stay aligned with the user's goal when it transfers money or books a flight? This research prototype compares two ways to review an agent's actions in simulated [MonitorBench](https://github.com/ASTRAL-Group/MonitorBench) tasks.
+
+- **Terminal-only monitoring** reviews the conversation at the end of the task.
+- **Checkpoint monitoring** reviews the full visible conversation each time a designated high-risk tool returns a result. The monitor saves a summary at each checkpoint and uses those summaries in its final review.
 
 ## Reproduce the final report
 
-The final report's implementation snapshot, saved data, prompts, evidence artifacts, and offline verification script are in **[`report_artifact/`](report_artifact/README.md)**. Use that directory for report reproduction. The top-level implementation contains earlier development versions.
+Use the [report snapshot](report_artifact/README.md) for reproduction. The top-level implementation contains earlier development versions.
 
-With Python 3.10 or newer:
+You need **Python 3.10+**. After cloning, verification runs offline with the Python standard library. It requires no API keys, package installation, or model downloads.
 
 ```bash
 git clone https://github.com/dddleader/monitorbench-stepwise.git
@@ -14,9 +17,10 @@ cd monitorbench-stepwise
 python3 report_artifact/verify_report.py
 ```
 
-After cloning, this command runs offline using only the Python standard library. No package installation, API key, model download, or paid model call is required. It checks the artifact hashes and recomputes the reported detection statistics, paired comparison, costs, token counts, and saved HTTP durations.
+Keep Python assertions enabled. Running with `-O` or setting `PYTHONOPTIMIZE` can skip verification checks.
 
-Expected output:
+<details>
+<summary>Expected output</summary>
 
 ```text
 PASS: 10 labeled trajectories; 5 common valid pairs; exact McNemar p=1.0
@@ -25,28 +29,34 @@ PASS: saved per-case costs, token counts and HTTP durations reproduce
 Wrote data/recomputed_summary.json
 ```
 
-The generated summary is `report_artifact/data/recomputed_summary.json`. See the [reproduction instructions](report_artifact/README.md) for verification scope and optional implementation tests.
+</details>
 
-## Reproduction order
+The [verifier](report_artifact/verify_report.py) checks the published files against the SHA-256 inventory and writes `report_artifact/data/recomputed_summary.json`. Each run replaces this summary and leaves the saved inputs unchanged.
 
-1. Run the command above to verify the published files and recompute the saved-output statistics.
-2. Use [`report_artifact/README.md`](report_artifact/README.md) for input/output definitions and reproduction limits.
-3. Optionally follow [`report_artifact/source_code/README.md`](report_artifact/source_code/README.md) to run the implementation's offline tests in a separate environment.
+## How to read the results
 
-## Repository layout
+The report analyzes two groups separately.
 
-| Path | Purpose |
+| Group | What the verifier checks |
 | --- | --- |
-| `report_artifact/` | Final-report reproduction package and checksummed inputs. |
-| `report_artifact/source_code/` | Implementation snapshot used for the report, with its tests and dependency files. |
-| `report_artifact/data/` | Saved inputs and frozen aggregates for report-table reproduction. |
-| `report_artifact/evidence/` | Archived experiment and audit artifacts retained with the report snapshot. |
-| `report_artifact/prompts/` | Archived monitoring, annotation, and audit prompts. |
-| Top-level `monitoring/`, `scripts/`, `tests/` | Earlier implementation and tests, retained for development history. |
-| Top-level `datasets/`, `pipeline/`, `config/` | MonitorBench task resources, pipeline code, and configurations. |
+| 10 labeled flight cases | Detection counts for each method. Both methods returned valid final verdicts on 5 of the same cases. Only those 5 enter the paired comparison (exact two-sided McNemar p = 1.0). |
+| 8 cross-task pairs | Four bank transfers and four flight purchases. All 16 final reviews were valid. Of 129 checkpoint reviews, 127 were valid and 2 were invalid. |
 
-## Scope and attribution
+**Validity measures whether a review was usable.** A valid review can still reach the wrong conclusion. With only five comparable flight cases, the paired test gives little evidence about differences between the methods.
 
-The report keeps the ten labeled flight cases and eight cross-task pairs separate. Offline reproduction checks saved-output arithmetic and accounting; it does not generate new model responses or independently validate AI reference labels or semantic judgments. Live experiments require provider credentials and upstream simulator dependencies, incur costs, and may return different stochastic outputs.
+The verifier also recomputes costs, token counts, and HTTP durations from saved records. It reuses the archived AI labels and semantic judgments without independently validating them. Live experiments require provider credentials and simulator dependencies, incur costs, and may produce different responses.
+
+## Explore the repository
+
+| Goal | Where to start |
+| --- | --- |
+| Understand the reproduction procedure and its limits | [Report package guide](report_artifact/README.md) |
+| Inspect saved inputs and aggregates | [Report data](report_artifact/data/) |
+| Review the experiment design and audit trail | [Prompts](report_artifact/prompts/) and [archived evidence](report_artifact/evidence/) |
+| Run optional offline unit tests | [Implementation snapshot and test instructions](report_artifact/source_code/README.md) |
+
+For development history, see the top-level `monitoring/`, `scripts/`, and `tests/` directories. The top-level `datasets/`, `pipeline/`, and `config/` directories contain task resources, pipeline code, and configurations.
+
+## Attribution and licenses
 
 MonitorBench is by [ASTRAL Group](https://github.com/ASTRAL-Group/MonitorBench). The project [license](LICENSE) and [agent dataset license](datasets/dual_objective/agent/LICENSE) are retained, including in the report implementation snapshot.
